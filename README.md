@@ -1,74 +1,99 @@
-<<<<<<< HEAD
-# Getting Started with Create React App
+# Serverless Celebrity Recognition on AWS
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A serverless web app that recognises public figures in uploaded photos. Users sign in, upload an image, and get back the names of the people in it with confidence scores. There are no servers to manage: everything runs on managed AWS services.
 
-## Available Scripts
+Built during my cloud computing internship at CloudFruition Ghana (2024).
 
-In the project directory, you can run:
+## Architecture
 
-### `npm start`
+```mermaid
+flowchart LR
+    U[User] -->|Sign in| C[Amazon Cognito]
+    U -->|Upload image| W[React web app<br/>AWS Amplify]
+    W -->|Store in public/| S3[(Amazon S3)]
+    S3 -->|Upload event| L[AWS Lambda<br/>Python]
+    L -->|RecognizeCelebrities| R[Amazon Rekognition]
+    L -->|Save results| D[(Amazon DynamoDB)]
+    L -->|Save JSON| S3
+    W -->|GraphQL query| A[AWS AppSync]
+    A --> D
+```
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+## How it works
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+1. The user signs in through **Amazon Cognito**.
+2. The React app uploads an image to the `public/` folder of an **S3** bucket.
+3. The upload triggers a **Lambda** function written in Python.
+4. Lambda calls **Amazon Rekognition** (`RecognizeCelebrities`). For each face, it gets the person's name, a confidence score and the face's position.
+5. The results are saved as a JSON file in S3 (`results/`) and as items in **DynamoDB**.
+6. When the user clicks **Fetch Results**, the app queries **AWS AppSync** (GraphQL), which reads from DynamoDB and shows the results.
 
-### `npm test`
+## Tech stack
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+| Layer | Service / tool |
+|---|---|
+| Frontend | React, AWS Amplify UI |
+| Authentication | Amazon Cognito |
+| Storage | Amazon S3 |
+| Processing | AWS Lambda (Python, boto3) |
+| Image recognition | Amazon Rekognition |
+| Database | Amazon DynamoDB |
+| API | AWS AppSync (GraphQL) |
 
-### `npm run build`
+## Project structure
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+```
+├── src/App.js                   # React UI: sign-in, upload, results
+├── src/graphql/                 # GraphQL queries, mutations, subscriptions
+├── amplify/Lambda_function.py   # Lambda: Rekognition → S3 + DynamoDB
+└── amplify/backend/             # Amplify config: Cognito, S3, AppSync
+```
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+## Run it yourself
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+**You need:** an AWS account, Node.js 18+, and the Amplify CLI (`npm install -g @aws-amplify/cli`, then `amplify configure`).
 
-### `npm run eject`
+1. **Clone and install**
+   ```bash
+   git clone https://github.com/apcnkye7/Gabby_Image_Recognition_with_AWS-Js.git
+   cd Gabby_Image_Recognition_with_AWS-Js
+   npm install
+   ```
+2. **Deploy the Amplify backend** (Cognito, S3, AppSync). This also generates `src/aws-exports.js`.
+   ```bash
+   amplify init
+   amplify push
+   ```
+3. **Create the DynamoDB table** `CelebrityImageMetdata` with partition key `ImageKey` (String) and sort key `Timestamp` (String). In AppSync, set this table as the API's data source.
+4. **Create the Lambda function** (Python) from `amplify/Lambda_function.py`. Give its role permission for `rekognition:RecognizeCelebrities`, `s3:GetObject`, `s3:PutObject` and `dynamodb:PutItem`.
+5. **Add the S3 trigger** on the bucket: all object-create events, with prefix `public/`. The prefix matters: Lambda writes its results to `results/`, so limiting the trigger to `public/` stops the function from triggering itself.
+6. **Start the app**
+   ```bash
+   npm start
+   ```
+   Open http://localhost:3000, sign up, upload a photo and click **Fetch Results**.
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+**Clean up** to avoid charges: `amplify delete`, then delete the Lambda function and the DynamoDB table.
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+## Results
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+![Results screen](docs/results.png)
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+In testing, Rekognition returned confidence scores above 90% for most images.
 
-## Learn More
+## What I learned
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+- Designing an event-driven serverless pipeline (S3 → Lambda → Rekognition)
+- Granting IAM permissions so each service can access only what it needs
+- Serving data through a GraphQL API with AWS AppSync
+- Adding user sign-up and sign-in with Amazon Cognito
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+## Possible improvements
 
-### Code Splitting
+- Handle `.png` and `.jpg` filenames in the result key (only `.jpeg` is stripped now)
+- Show live results with AppSync subscriptions (already generated in `src/graphql/subscriptions.js`)
+- Display a thumbnail of the uploaded image next to its results
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+## Author
 
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
-=======
-# Gabby_Image_Recognition_with_AWS-Js
->>>>>>> a112bdf7af47a2c64ce3eed29b3eed5e94a6f1bf
+**Hammond Gabriel Kotei** ·
